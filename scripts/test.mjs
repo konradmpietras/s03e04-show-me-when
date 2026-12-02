@@ -61,14 +61,18 @@ try {
     }).format(new Date(iso)), first.openedAt);
     assert.equal(await time.innerText(), expected);
     assert.match(expected, locale === 'de-DE' ? /02\.12\.2026.*00:30:00/ : /02\/12\/2026.*12:30:00/);
-    await page.getByTestId('ack').click();
+    assert.equal(await page.getByTestId('ack').count(), 0, 'Ack must not remain in rows');
+    await page.getByTestId('incident-row').first().click();
+    assert.match(await page.getByTestId('incident-panel').innerText(), /INC-1/);
+    await page.getByTestId('panel-ack').click();
     await page.getByTestId('acked').waitFor();
     assert.equal(ackId, 'INC-1');
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="incident-row"]').length === 2);
     assert.equal(await page.getByTestId('incident-row').first().getAttribute('data-id'), 'INC-2');
     assert.equal(await page.locator('[data-id="INC-1"] [data-testid="acked"]').count(), 1);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${locale} / ${timezoneId}: loader, local date (${expected}), correct Ack id + cursor, polling, newest first, Ack survives refresh`);
+    assert.match(await page.getByTestId('incident-panel').innerText(), /INC-1/);
+    console.log(`PASS ${locale} / ${timezoneId}: loader, local date (${expected}), panel Ack id + cursor, polling, newest first, selection and Ack survive refresh`);
     await context.close();
   }
 
@@ -84,6 +88,43 @@ try {
   await page.getByTestId('empty').waitFor();
   assert.equal(await page.getByTestId('loader').count(), 0);
   console.log('PASS failed initial load retries automatically and successful empty response shows empty state');
+
+  const racePage = await browser.newPage();
+  let raceCalls = 0;
+  let raceAck;
+  await racePage.route('https://incident.test/api/**', (route) => {
+    const request = new URL(route.request().url());
+    if (request.pathname.endsWith('/ack')) {
+      raceAck = request.searchParams.get('id');
+      return route.fulfill({ json: { id: raceAck, ackedAt: new Date().toISOString(), receipt: 'test-race' } });
+    }
+    raceCalls++;
+    return route.fulfill({ json: { incidents: raceCalls === 1 ? [first] : [newer, first], cursor: `race-${raceCalls}` } });
+  });
+  await racePage.goto(url);
+  await racePage.getByTestId('incident-row').first().waitFor();
+  const target = await racePage.getByTestId('incident-row').first().boundingBox();
+  const x = target.x + target.width / 2;
+  const y = target.y + target.height / 2;
+  await racePage.mouse.move(x, y);
+  await racePage.waitForTimeout(2400);
+  assert.ok(raceCalls >= 2, 'polling must continue while the pointer is on Ack');
+  await racePage.mouse.click(x, y);
+  await racePage.getByTestId('incident-panel').waitFor();
+  assert.equal(raceAck, undefined, 'a displaced row click must never acknowledge an incident');
+  assert.equal(await racePage.getByTestId('acked').count(), 0);
+  assert.match(await racePage.getByTestId('incident-panel').innerText(), /INC-2/);
+  await racePage.locator('[data-id="INC-1"][data-testid="incident-row"]').click();
+  assert.match(await racePage.getByTestId('incident-panel').innerText(), /INC-1/);
+  await racePage.getByTestId('panel-ack').click();
+  await racePage.locator('[data-id="INC-1"] [data-testid="acked"]').waitFor();
+  assert.equal(raceAck, 'INC-1', 'the incident the operator aimed at must receive Ack after an arrival');
+  await racePage.getByRole('button', { name: 'Close incident panel' }).click();
+  assert.equal(await racePage.getByTestId('incident-panel').isVisible(), false);
+  await racePage.locator('[data-testid="incident-row"][data-id="INC-2"]').focus();
+  await racePage.keyboard.press('Enter');
+  assert.match(await racePage.getByTestId('incident-panel').innerText(), /INC-2/);
+  console.log('PASS displaced click only opens a named panel; operator can reselect and Ack the intended incident; keyboard opens panel');
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));

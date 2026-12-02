@@ -13,6 +13,18 @@ button { padding: 7px 12px; cursor: pointer; }
 button:disabled { cursor: wait; }
 [data-testid="acked"] { color: #17632d; font-weight: 600; }
 [role="status"] { color: #555; min-height: 1.4em; }
+.board-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
+.panel { position: sticky; top: 16px; padding: 16px; border: 1px solid #ccc; border-radius: 6px; background: #fff; }
+.panel h2 { margin: 0 0 12px; font-size: 20px; }
+.panel-close { float: right; }
+.row { cursor: pointer; }
+.row:hover, .row[aria-expanded="true"] { background: #eef4ff; }
+.row:focus-visible { outline: 3px solid #245ac4; outline-offset: -3px; }
+[data-testid="panel-acked"] { color: #17632d; font-weight: 600; }
+@media (max-width: 1000px) {
+  .board-layout { display: block; }
+  .panel { position: fixed; bottom: 16px; right: 16px; top: auto; width: min(300px, calc(100vw - 66px)); max-height: 60vh; overflow-y: auto; box-shadow: 0 4px 24px #0003; z-index: 1; }
+}
 @media (max-width: 760px) {
   header, main, footer { padding: 12px; }
   .row { grid-template-columns: 1fr auto; padding: 12px; }
